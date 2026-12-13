@@ -1,8 +1,15 @@
 import { Resend } from "resend";
 import { env } from "@/env";
+import { sendViaSequenzy } from "@/lib/sequenzy";
 
 const resend = env.RESEND_API_KEY ? new Resend(env.RESEND_API_KEY) : null;
 const AUDIENCE_ID = env.RESEND_AUDIENCE_ID;
+
+function shouldUseSequenzy(): boolean {
+  if (env.EMAIL_PROVIDER === "sequenzy") return true;
+  if (env.EMAIL_PROVIDER === "resend") return false;
+  return Boolean(env.SEQUENZY_API_KEY && !env.RESEND_API_KEY);
+}
 
 export type SendEmailParams = {
   to: string;
@@ -27,6 +34,32 @@ export type SendEmailResult = {
 export async function sendEmail(
   params: SendEmailParams,
 ): Promise<SendEmailResult> {
+  if (shouldUseSequenzy()) {
+    if (!env.SEQUENZY_API_KEY) {
+      console.warn("Email service not configured: Missing SEQUENZY_API_KEY");
+      return { success: false, error: "Email service not configured" };
+    }
+    try {
+      const data = await sendViaSequenzy(
+        {
+          from:
+            env.SEQUENZY_FROM ?? "SaaS Boilerplate <newsletter@yourdomain.com>",
+          to: params.to,
+          subject: params.subject,
+          html: params.html,
+        },
+        {
+          apiKey: env.SEQUENZY_API_KEY,
+          apiUrl: env.SEQUENZY_API_URL,
+        },
+      );
+      return { success: true, data };
+    } catch (error) {
+      console.error("Failed to send email:", error);
+      return { success: false, error };
+    }
+  }
+
   if (!resend) {
     console.warn('Email service not configured: Missing RESEND_API_KEY');
     return { success: false, error: 'Email service not configured' };
